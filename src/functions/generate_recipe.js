@@ -24,22 +24,11 @@ function takeRandom(items, count) {
     return arr.slice(0, Math.min(count, arr.length));
 }
 
-function createRecipePrompt(topTags, randomTags, macros) {
+function createRecipePrompt(topTags, randomTags) {
     const allTags = [...topTags.map(t => t.tag), ...randomTags.map(t => t.tag)];
     const tagList = allTags.join(', ');
-    
-    let macroInfo = '';
-    if (macros) {
-        macroInfo = `\n\nTarget nutritional goals:
-- Calories: ${macros.calories}
-- Protein: ${macros.protein_g}g
-- Fat: ${macros.fat_g}g
-- Carbohydrates: ${macros.carbs_g}g`;
-    }
 
     return `You are a professional chef and nutritionist. Create a delicious and nutritious recipe that incorporates the following food preferences and ingredients: ${tagList}.
-
-${macroInfo}
 
 Please provide a complete recipe with:
 1. Recipe name
@@ -47,13 +36,12 @@ Please provide a complete recipe with:
 3. Servings
 4. Ingredients list with quantities
 5. Step-by-step cooking instructions
-6. Estimated nutritional information per serving (calories, protein, fat, carbs)
-7. Any helpful cooking tips
+6. Any helpful cooking tips
 
 Make the recipe practical for home cooking and ensure it highlights the specified ingredients/preferences while being balanced and flavorful.`;
 }
 
-async function generateRecipeWithAI(topTags, randomTags, macros, context) {
+async function generateRecipeWithAI(topTags, randomTags, context) {
     const client = new AzureOpenAI({
         endpoint: process.env.AZURE_OPENAI_ENDPOINT,
         apiKey: process.env.AZURE_OPENAI_API_KEY,
@@ -61,7 +49,7 @@ async function generateRecipeWithAI(topTags, randomTags, macros, context) {
         deployment: process.env.AZURE_OPENAI_DEPLOYMENT
     });
 
-    const prompt = createRecipePrompt(topTags, randomTags, macros);
+    const prompt = createRecipePrompt(topTags, randomTags);
 
     try {
         const result = await client.chat.completions.create({
@@ -121,23 +109,12 @@ app.http('generate_recipe', {
                 score: Number(row.score)
             }));
 
-            // Fetch user macros for nutritional targeting
-            const macrosResult = await pool.request()
-                .input('userId', sql.BigInt, userId)
-                .query(`
-                    SELECT calories, protein_g, fat_g, carbs_g
-                    FROM dbo.macros
-                    WHERE user_id = @userId;
-                `);
-
-            const macros = macrosResult.recordset[0] || null;
-
             const topTags = tags.slice(0, 3);
             const remainder = tags.slice(3);
             const randomTags = takeRandom(remainder, 3);
 
             // Generate recipe using OpenAI
-            const recipeContent = await generateRecipeWithAI(topTags, randomTags, macros, context);
+            const recipeContent = await generateRecipeWithAI(topTags, randomTags, context);
 
             return {
                 status: 200,
@@ -145,7 +122,6 @@ app.http('generate_recipe', {
                     userId,
                     topTags,
                     randomTags,
-                    macros,
                     recipe: recipeContent
                 }
             };
